@@ -7,6 +7,8 @@ package main
 // Then open http://localhost:8080 in your browser.
 //
 // It is the same mini system as the CLI, but over HTTP:
+//   POST /api/documents/upload   (a real file, form field "file" — PDF, Word, image...)
+//   GET  /api/documents/{id}/file   (view the uploaded document back, e.g. the approved PDF)
 //   POST /api/documents        { "file": "sample.txt", "text": "..." }
 //   POST /api/documents/{id}/sign     { "signer": "signer" }
 //   POST /api/documents/{id}/approve  { "approver": "approver" }
@@ -25,8 +27,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -51,7 +55,12 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
 }
 
-// docIDFrom extracts DOC-001 from /api/documents/DOC-001/sign etc.
+// uploadedPath is where a file uploaded through the UI is kept on disk:
+// data/uploads/DOC-001-loan.pdf. The file itself stays off-chain —
+// only its hash goes in the ledger, exactly like the real system.
+func uploadedPath(doc Document) string {
+	return filepath.Join("data", "uploads", doc.ID+"-"+filepath.Base(doc.File))
+}
 func docIDFrom(path, prefix string) (string, string) {
 	rest := strings.TrimPrefix(path, prefix)
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
@@ -129,6 +138,55 @@ func serve() {
 		writeJSON(w, http.StatusCreated, doc)
 	})
 
+	// Upload a real file (PDF, Word, image...) from the web UI.
+	// POST /api/documents/upload, form field "file" (max 10 MB).
+	// The file is saved under data/uploads/, its SHA-256 hash is
+	// registered, and only the hash goes on the chain.
+	mux.HandleFunc("/api/documents/upload", func(w http.ResponseWriter, r *http.Request) {
+		apiMu.Lock()
+		defer apiMu.Unlock()
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "use POST with a file")
+			return
+		}
+		if err := r.ParseMultipartForm(10 << 20); err != nil {
+			writeErr(w, http.StatusBadRequest, "could not read upload: "+err.Error())
+			return
+		}
+		f, hdr, err := r.FormFile("file")
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "no file — choose a file first")
+			return
+		}
+		defer f.Close()
+		data, err := io.ReadAll(f)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if len(data) == 0 {
+			writeErr(w, http.StatusBadRequest, "that file is empty")
+			return
+		}
+		id := fmt.Sprintf("DOC-%03d", len(apiStore.Docs)+1)
+		doc := NewDocument(id, hdr.Filename, HashBytes(data), "maker")
+		doc.Status = "PENDING"
+		doc.Size = hdr.Size
+		doc.Type = hdr.Header.Get("Content-Type")
+		if err := os.MkdirAll(filepath.Join("data", "uploads"), 0755); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if err := os.WriteFile(uploadedPath(doc), data, 0644); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		apiStore.Docs[id] = doc
+		apiStore.Chain.Add(id, "REGISTER", "maker", "hash "+doc.Hash[:16]+"...")
+		_ = apiStore.Save()
+		writeJSON(w, http.StatusCreated, doc)
+	})
+
 	mux.HandleFunc("/api/documents/", func(w http.ResponseWriter, r *http.Request) {
 		apiMu.Lock()
 		defer apiMu.Unlock()
@@ -139,6 +197,27 @@ func serve() {
 			return
 		}
 		switch action {
+		case "file":
+			// Serve the uploaded file back so the UI can show it.
+			// This is the "view the approved document" view.
+			if r.Method != http.MethodGet {
+				writeErr(w, http.StatusMethodNotAllowed, "use GET")
+				return
+			}
+			path := uploadedPath(doc)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				writeErr(w, http.StatusNotFound, "no stored file for "+id+" — it was uploaded as text, or on another computer")
+				return
+			}
+			ctype := doc.Type
+			if ctype == "" {
+				ctype = http.DetectContentType(data)
+			}
+			w.Header().Set("Content-Type", ctype)
+			w.Header().Set("Content-Disposition", `inline; filename="`+doc.File+`"`)
+			_, _ = w.Write(data)
+			return
 		case "qr":
 			if r.Method != http.MethodGet {
 				writeErr(w, http.StatusMethodNotAllowed, "use GET")
@@ -166,13 +245,16 @@ func serve() {
 			writeJSON(w, http.StatusOK, map[string]any{"document": doc, "history": events})
 			return
 		case "verify":
-			nowHash := HashText("")
-			_ = nowHash
-			// Verify the signature and the chain. The file text is not
-			// stored server-side in this mini version, so we check the
-			// signature against the stored hash and the chain.
+			// 1. Is the stored file still the same file? Re-hash it
+			// and compare with the hash registered at upload.
 			valid := true
 			reason := "VALID"
+			if data, err := os.ReadFile(uploadedPath(doc)); err == nil {
+				if nowHash := HashBytes(data); nowHash != doc.Hash {
+					valid = false
+					reason = "file was changed after upload"
+				}
+			}
 			if doc.SignatureR != "" {
 				pub, err := LoadPublicKey(doc.Signer)
 				if err != nil || !VerifyHash(pub, doc.Hash, doc.SignatureR, doc.SignatureS) {

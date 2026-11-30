@@ -20,6 +20,8 @@ type Document struct {
 	Maker         string `json:"maker"`
 	Signer        string `json:"signer"`
 	Approver      string `json:"approver"`
+	Size          int64  `json:"size,omitempty"`
+	Type          string `json:"type,omitempty"`
 	SignatureR    string `json:"signature_r,omitempty"`
 	SignatureS    string `json:"signature_s,omitempty"`
 	Timestamp     string `json:"timestamp,omitempty"`

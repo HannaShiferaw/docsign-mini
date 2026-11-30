@@ -32,6 +32,13 @@ func HashFile(path string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// HashBytes is the SHA-256 fingerprint of bytes already in memory
+// (a file uploaded through the web UI). Same maths as HashFile.
+func HashBytes(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 // HashText is the same idea for a short string, used in tests.
 func HashText(text string) string {
 	sum := sha256.Sum256([]byte(text))

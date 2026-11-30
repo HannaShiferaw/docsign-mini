@@ -30,9 +30,9 @@ The file itself is never put on the chain. Only its hash is stored there.
 
 There are two ways to see it.
 
-**1. In your browser, on GitHub Pages.** Open the Pages link for this repo. The page in index.html runs the same story in your browser: upload, hash, sign, approve, verify, and a QR code you can scan. No Go needed for this one.
+**1. In your browser, on GitHub Pages.** Open the Pages link for this repo. The page in index.html runs the same story in your browser: upload a real document — a PDF, a photo, or a Word file — see the document itself on the page, hash it, sign it, approve it, then view the approved document right there with a green APPROVED stamp, its QR code, and a download link. No Go needed for this one. Your file stays in your browser tab.
 
-**2. With the backend, on Render.** The backend is the Go server in server.go. Render reads render.yaml and runs it. Then the same page is served by the backend, and you can also use the API at /api/health, /api/documents, and the other /api routes. To run the backend on your own computer instead, use:
+**2. With the backend, on Render.** The backend is the Go server in server.go. Render reads render.yaml and runs it. Then the same page is served by the backend, and your uploaded file is stored on the backend (under data/uploads/), so you can open the approved document again later from the list of your documents. You can also use the API: POST /api/documents/upload with a file, GET /api/documents/DOC-001/file to view it back, and the other /api routes. To run the backend on your own computer instead, use:
 
 ```
 go run . serve
