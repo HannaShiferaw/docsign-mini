@@ -82,13 +82,14 @@
     <div class="step">✅ APPROVED DOCUMENT — VIEW IT HERE</div>
     <h2 id="approvedTitle">Approved document</h2>
     <div id="stamp" class="stamp">✓ APPROVED</div>
+    <p><b>Scan this QR code — it is the signature:</b></p>
+    <div id="qrcode2"></div>
+    <p class="mono" id="qrtext2"></p>
     <p>Signed by: <b id="apSigner">—</b> &nbsp; Approved by: <b id="apApprover">—</b></p>
     <p>Signed at: <b id="apTime">—</b></p>
     <p class="mono" id="apHash"></p>
     <div id="preview2" class="preview"></div>
     <p><a id="downloadLink" href="#" download>⬇ Download the approved document</a></p>
-    <p>Scan this QR code — it is the signature:</p>
-    <div id="qrcode2"></div>
     <button class="green" onclick="verifyDoc()">Verify this document now</button>
     <p id="result2"></p>
   </div>
@@ -185,13 +186,36 @@ function showApprovedView() {
     const dl = document.getElementById('downloadLink');
     dl.href = fileURL; dl.download = doc.file;
   }
-  // QR code in the approved view too.
-  const q2 = document.getElementById('qrcode2'); q2.innerHTML = '';
-  if (doc.status === 'SIGNED' || doc.status === 'APPROVED') {
-    if (backendMode) {
-      q2.innerHTML = '<img src="/api/documents/' + doc.id + '/qr" width="200" height="200" alt="QR code signature">';
-    } else if (signature) {
-      new QRCode(q2, { text: qrText(), width: 200, height: 200 });
+  renderApprovedQR();
+}
+// Draw the QR code at the top of the approved card. This is called
+// every time the document changes, not just once, so the QR cannot
+// be lost if another step runs after approval.
+function renderApprovedQR() {
+  const q2 = document.getElementById('qrcode2');
+  if (!q2) return;
+  q2.innerHTML = '';
+  document.getElementById('qrtext2').textContent = '';
+  if (doc.status !== 'SIGNED' && doc.status !== 'APPROVED') return;
+  if (backendMode) {
+    // ?ts= stops the browser showing an old, cached (or failed) picture.
+    const img = document.createElement('img');
+    img.src = '/api/documents/' + doc.id + '/qr?ts=' + Date.now();
+    img.width = 220; img.height = 220; img.alt = 'QR code signature';
+    img.onerror = function () {
+      q2.innerHTML = '<p class="bad">QR picture did not load from the backend.</p>';
+      document.getElementById('qrtext2').textContent = qrText();
+    };
+    q2.appendChild(img);
+    document.getElementById('qrtext2').textContent = qrText();
+  } else if (signature) {
+    if (typeof QRCode !== 'undefined') {
+      new QRCode(q2, { text: qrText(), width: 220, height: 220 });
+      document.getElementById('qrtext2').textContent = qrText();
+    } else {
+      // QR library did not load (no internet / CDN blocked): show the
+      // QR text itself, so the signature is never invisible.
+      q2.innerHTML = '<p class="mono">' + qrText() + '</p>';
     }
   }
 }
@@ -218,6 +242,7 @@ async function loadDoc(id) {
   setDocUI(doc);
   showPreview(document.getElementById('preview1'), fileURL, doc.file, null);
   if (doc.status === 'SIGNED' || doc.status === 'APPROVED') makeQR();
+  renderApprovedQR();
 }
 function useSample() {
   localFile = new File(["LOAN AGREEMENT — SAMPLE ONLY\n\nBorrower: Abebe Tesfaye\nLender: Commercial Bank of Ethiopia\nAmount: 500,000 ETB\nPurpose: Small business loan"], "sample-loan.txt", { type: 'text/plain' });
@@ -293,12 +318,13 @@ async function approveDoc() {
     const r = await fetch('/api/documents/' + doc.id + '/approve', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ approver: 'approver' }) });
     const j = await r.json();
     if (!r.ok) { alert(j.error || 'Approve failed'); return; }
-    setDocUI(j); makeQR(); loadDocHistory(); loadMyDocs(); return;
+    setDocUI(j); makeQR(); renderApprovedQR(); loadDocHistory(); loadMyDocs(); return;
   }
   doc.status = 'APPROVED'; doc.approver = 'approver';
   setDocUI(doc);
   await addBlock('APPROVE', 'approver', 'second pair of eyes — approved');
   makeQR();
+  renderApprovedQR();
 }
 async function rejectDoc() {
   if (!doc || (doc.status !== 'PENDING' && doc.status !== 'SIGNED')) return;
@@ -318,11 +344,12 @@ function qrText() {
 function makeQR() {
   const el = document.getElementById('qrcode'); el.innerHTML = '';
   if (backendMode) {
-    el.innerHTML = '<img src="/api/documents/' + doc.id + '/qr" width="200" height="200" alt="QR code signature">';
+    el.innerHTML = '<img src="/api/documents/' + doc.id + '/qr?ts=' + Date.now() + '" width="200" height="200" alt="QR code signature">';
   } else {
     new QRCode(el, { text: qrText(), width: 200, height: 200 });
   }
   document.getElementById('qrtext').textContent = qrText();
+  renderApprovedQR();
 }
 async function verifyDoc() {
   if (!doc) return;
