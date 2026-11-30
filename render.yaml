@@ -1,0 +1,12 @@
+# Render — run the docsign-mini backend as a web service.
+# In Render: New + > Web Service > pick the docsign-mini repo.
+# Render reads this file and fills in the settings below.
+# No secret is in this file. The server uses the PORT Render gives it.
+services:
+  - type: web
+    name: docsign-mini
+    env: go
+    plan: free
+    buildCommand: go build -o docsign-mini-server .
+    startCommand: ./docsign-mini-server serve
+    healthCheckPath: /api/health

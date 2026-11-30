@@ -35,6 +35,8 @@ func main() {
 		return
 	}
 	switch os.Args[1] {
+	case "serve":
+		serve()
 	case "demo":
 		demo()
 	case "keys":
@@ -70,6 +72,7 @@ func main() {
 func usage() {
 	fmt.Println("docsign-mini — a tiny document signature system")
 	fmt.Println()
+	fmt.Println("  go run . serve                   Start the backend on http://localhost:8080")
 	fmt.Println("  go run . demo                    Run the whole story once")
 	fmt.Println("  go run . keys                    Make keys for maker, signer, approver")
 	fmt.Println("  go run . upload sample.txt       Upload a file (hash it, register it)")

@@ -26,7 +26,21 @@ This is not Hyperledger Fabric, and it is not the real bank system. Fabric is a 
 
 The file itself is never put on the chain. Only its hash is stored there.
 
-## How to run it
+## How to see the demo
+
+There are two ways to see it.
+
+**1. In your browser, on GitHub Pages.** Open the Pages link for this repo. The page in index.html runs the same story in your browser: upload, hash, sign, approve, verify, and a QR code you can scan. No Go needed for this one.
+
+**2. With the backend, on Render.** The backend is the Go server in server.go. Render reads render.yaml and runs it. Then the same page is served by the backend, and you can also use the API at /api/health, /api/documents, and the other /api routes. To run the backend on your own computer instead, use:
+
+```
+go run . serve
+```
+
+Then open http://localhost:8080 in your browser.
+
+## How to run it on your computer
 
 You need Go on your computer. Then open a terminal in this folder.
 

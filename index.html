@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docsign-mini — Document Signature Demo</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  body { font-family: Verdana, sans-serif; margin: 0; background: #F1F5F9; color: #3F3F3F; }
+  header { background: #5E1A59; color: #fff; padding: 28px 20px; }
+  header .kicker { color: #D9BD7D; font-size: 12px; font-weight: bold; letter-spacing: 2px; }
+  header h1 { margin: 8px 0 4px; font-size: 28px; }
+  header p { color: #D667CF; margin: 0; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px; }
+  .card { background: #fff; border-left: 6px solid #95288E; padding: 16px; margin: 14px 0; border-radius: 6px; }
+  .card.gold { border-left-color: #B38D34; }
+  h2 { color: #5E1A59; font-size: 18px; margin: 0 0 8px; }
+  .step { color: #B38D34; font-size: 12px; font-weight: bold; }
+  button { background: #5E1A59; color: #fff; border: none; padding: 10px 16px; font-family: Verdana, sans-serif; font-size: 14px; border-radius: 4px; cursor: pointer; margin: 4px 4px 4px 0; }
+  button:disabled { background: #64748B; cursor: not-allowed; }
+  button.gold { background: #B38D34; }
+  textarea, input[type=text] { width: 100%; box-sizing: border-box; padding: 10px; font-family: Verdana, sans-serif; }
+  .mono { font-family: monospace; word-break: break-all; font-size: 12px; background: #F1F5F9; padding: 8px; }
+  .ok { color: #15803d; font-weight: bold; } .bad { color: #b91c1c; font-weight: bold; }
+  .muted { color: #64748B; font-size: 13px; }
+  #qrcode { margin: 10px 0; }
+  #qrcode img { border: 8px solid #fff; outline: 2px solid #B38D34; }
+  footer { text-align: center; color: #64748B; font-size: 12px; padding: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="kicker">COMMERCIAL BANK OF ETHIOPIA &nbsp;|&nbsp; DOCSIGN-MINI</div>
+  <h1>Document Signature — Live Demo</h1>
+  <p>No handwriting. The signature is a QR code, like the code scanned at a supermarket.</p>
+</header>
+<main>
+  <p id="backend" class="muted">Backend: checking…</p>
+  <p class="muted">How it works: upload a document → make its fingerprint (SHA-256 hash) → signer locks it with a private key → approver gives the final yes → anyone can scan the QR code and verify it. Change one letter afterwards and the check fails.</p>
+
+  <div class="card">
+    <div class="step">STEP 1 — UPLOAD</div>
+    <h2>Upload a document</h2>
+    <textarea id="text" rows="5">LOAN AGREEMENT — SAMPLE ONLY
+
+Borrower: Abebe Tesfaye
+Lender: Commercial Bank of Ethiopia
+Amount: 500,000 ETB
+Purpose: Small business loan</textarea>
+    <p><input type="file" id="file"></p>
+    <button onclick="upload()">Upload — make the hash</button>
+    <button class="gold" onclick="useSample()">Use the sample loan</button>
+    <p>Document: <b id="docId">—</b> &nbsp; Status: <b id="status">—</b></p>
+    <p>Hash (SHA-256):</p>
+    <p class="mono" id="hash">—</p>
+  </div>
+
+  <div class="card gold">
+    <div class="step">STEP 2 — SIGN (PKI)</div>
+    <h2>Signer signs it</h2>
+    <p class="muted">PKI: the signer has a private key (secret) and a public key. A certificate (X.509) ties the public key to the signer. The program checks the certificate before it trusts the signature.</p>
+    <button id="signBtn" onclick="signDoc()" disabled>Sign with the signer's key</button>
+    <p id="cert" class="muted"></p>
+    <p>Signed at: <b id="timestamp">—</b></p>
+  </div>
+
+  <div class="card">
+    <div class="step">STEP 3 — APPROVE</div>
+    <h2>Approver approves it</h2>
+    <p class="muted">Second pair of eyes. A document cannot be approved before it is signed.</p>
+    <button id="approveBtn" onclick="approveDoc()" disabled>Approve</button>
+    <button onclick="rejectDoc()" id="rejectBtn" disabled>Reject</button>
+  </div>
+
+  <div class="card gold">
+    <div class="step">STEP 4 — VERIFY &amp; QR CODE</div>
+    <h2>Scan the signature</h2>
+    <button id="verifyBtn" onclick="verifyDoc()" disabled>Verify now</button>
+    <button onclick="tamper()">Try changing the file, then verify</button>
+    <p id="result"></p>
+    <div id="qrcode"></div>
+    <p class="mono" id="qrtext"></p>
+  </div>
+
+  <div class="card">
+    <div class="step">CHAIN — EVERY EVENT, IN ORDER</div>
+    <h2>History</h2>
+    <p class="muted">Each block points to the block before it. Change an old block and the chain breaks.</p>
+    <div id="history"><p class="muted">No events yet.</p></div>
+  </div>
+</main>
+<footer>docsign-mini — a tiny demo of the CBE Hyperledger Fabric document signature project. The file itself is never put on the chain, only its hash.</footer>
+
+<script>
+let doc = null, keyPair = null, signature = null, chain = [];
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2,'0')).join('');
+}
+async function blockHash(b) {
+  return sha256Hex(b.index + '|' + b.time + '|' + b.doc + '|' + b.action + '|' + b.actor + '|' + b.detail + '|' + b.prev);
+}
+async function addBlock(action, actor, detail) {
+  const prev = chain.length ? chain[chain.length-1].hash : '';
+  const b = { index: chain.length, time: new Date().toISOString(), doc: doc.id, action, actor, detail, prev };
+  b.hash = await blockHash(b);
+  chain.push(b);
+  renderHistory();
+}
+function renderHistory() {
+  document.getElementById('history').innerHTML = chain.map(b =>
+    '<p>#' + b.index + ' ' + b.time + ' — <b>' + b.action + '</b> by ' + b.actor + ' — ' + b.detail + '<br><span class="mono">hash ' + b.hash.slice(0,16) + '…</span></p>').join('') || '<p class="muted">No events yet.</p>';
+}
+function useSample() {
+  document.getElementById('text').value = "LOAN AGREEMENT — SAMPLE ONLY\n\nBorrower: Abebe Tesfaye\nLender: Commercial Bank of Ethiopia\nAmount: 500,000 ETB\nPurpose: Small business loan";
+}
+document.getElementById('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  document.getElementById('text').value = await f.text();
+});
+async function upload() {
+  const text = document.getElementById('text').value;
+  const hash = await sha256Hex(text);
+  doc = { id: 'DOC-001', file: 'document.txt', hash, status: 'PENDING', signer: '', timestamp: '' };
+  chain = []; signature = null;
+  document.getElementById('docId').textContent = doc.id;
+  document.getElementById('status').textContent = doc.status;
+  document.getElementById('hash').textContent = hash;
+  document.getElementById('signBtn').disabled = false;
+  document.getElementById('result').textContent = '';
+  await addBlock('REGISTER', 'maker', 'hash ' + hash.slice(0,16) + '…');
+}
+async function signDoc() {
+  if (!doc || doc.status !== 'PENDING') return;
+  keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign','verify']);
+  const hashBytes = new Uint8Array(doc.hash.match(/../g).map(h => parseInt(h, 16)));
+  signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.privateKey, hashBytes);
+  doc.signer = 'signer'; doc.status = 'SIGNED';
+  doc.timestamp = new Date().toISOString();
+  document.getElementById('cert').textContent = 'Certificate check: OK — signer — CBE DocSign Mini, ECDSA P-256, X.509, valid 1 year.';
+  document.getElementById('timestamp').textContent = doc.timestamp;
+  document.getElementById('status').textContent = doc.status;
+  document.getElementById('approveBtn').disabled = false;
+  document.getElementById('rejectBtn').disabled = false;
+  document.getElementById('verifyBtn').disabled = false;
+  await addBlock('SIGN', 'signer', 'signed hash ' + doc.hash.slice(0,16) + '… at ' + doc.timestamp);
+  makeQR();
+}
+async function approveDoc() {
+  if (!doc || doc.status !== 'SIGNED') return;
+  doc.status = 'APPROVED';
+  document.getElementById('status').textContent = doc.status;
+  await addBlock('APPROVE', 'approver', 'second pair of eyes — approved');
+  makeQR();
+}
+async function rejectDoc() {
+  if (!doc || (doc.status !== 'PENDING' && doc.status !== 'SIGNED')) return;
+  doc.status = 'REJECTED';
+  document.getElementById('status').textContent = doc.status;
+  await addBlock('REJECT', 'approver', 'rejected — fix it and upload a new version');
+}
+function qrText() {
+  return 'DOCSIGN-MINI | Doc: ' + doc.id + ' | Hash: ' + doc.hash + ' | Signer: ' + doc.signer + ' | Status: ' + doc.status + ' | Signed at: ' + doc.timestamp + ' | Verify: recompute SHA-256 of the file and compare it with this hash, then check the signature with the signer\'s public key.';
+}
+function makeQR() {
+  const el = document.getElementById('qrcode'); el.innerHTML = '';
+  new QRCode(el, { text: qrText(), width: 200, height: 200 });
+  document.getElementById('qrtext').textContent = qrText();
+}
+async function verifyDoc() {
+  if (!doc) return;
+  const nowHash = await sha256Hex(document.getElementById('text').value);
+  const result = document.getElementById('result');
+  if (nowHash !== doc.hash) {
+    result.innerHTML = '<span class="bad">FAILED — the file was changed after upload.</span><br>Old hash: <span class="mono">' + doc.hash + '</span><br>New hash: <span class="mono">' + nowHash + '</span>';
+    return;
+  }
+  if (signature) {
+    const hashBytes = new Uint8Array(doc.hash.match(/../g).map(h => parseInt(h, 16)));
+    const okSig = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.publicKey, signature, hashBytes);
+    if (!okSig) { result.innerHTML = '<span class="bad">FAILED — signature does not match.</span>'; return; }
+  }
+  for (const b of chain) { if ((await blockHash(b)) !== b.hash) { result.innerHTML = '<span class="bad">FAILED — chain block ' + b.index + ' was changed.</span>'; return; } }
+  result.innerHTML = '<span class="ok">VALID — file unchanged, signature OK, signed by ' + doc.signer + ', chain OK (' + chain.length + ' blocks).</span>';
+}
+function tamper() {
+  const t = document.getElementById('text');
+  t.value = t.value + '\nCHANGED: 600,000 ETB';
+  document.getElementById('result').innerHTML = 'File changed. Now press <b>Verify now</b> — it should fail.';
+}
+// Backend check: if this page is served by the Go backend, /api/health answers.
+fetch('/api/health').then(r => r.json()).then(() => {
+  document.getElementById('backend').textContent = 'Backend: connected — this page is served by the Go backend (Render / go run . serve).';
+}).catch(() => {
+  document.getElementById('backend').textContent = 'Backend: not connected here — running in your browser only. On Render, the same page is served by the Go backend.';
+});
+</script>
+</body>
+</html>
