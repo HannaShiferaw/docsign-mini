@@ -1,0 +1,5 @@
+keys/*.pem
+data/ledger.json
+*-qr.png
+docsign-mini
+docsign-mini.exe
