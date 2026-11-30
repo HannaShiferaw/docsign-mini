@@ -40,7 +40,12 @@ func HashText(text string) string {
 
 // MakeKeys creates a new private + public key pair and saves them as PEM files.
 // The private key is secret. Never share it, never put it on the chain.
+// It makes the keys/ folder first, because a fresh clone has no folders
+// in it — Git does not save empty folders.
 func MakeKeys(name string) error {
+	if err := os.MkdirAll("keys", 0755); err != nil {
+		return err
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return err

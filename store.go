@@ -44,7 +44,11 @@ func Load() (*Store, error) {
 }
 
 // Save writes the store back to data/ledger.json.
+// It makes the data/ folder first, for the same fresh-clone reason as keys/.
 func (s *Store) Save() error {
+	if err := os.MkdirAll("data", 0755); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err

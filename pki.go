@@ -33,6 +33,9 @@ import (
 // MakeCertificate makes a self-signed X.509 certificate for a person
 // and saves it as keys/<name>.cert.pem. Valid for 1 year.
 func MakeCertificate(name string) error {
+	if err := os.MkdirAll("keys", 0755); err != nil {
+		return err
+	}
 	priv, err := LoadPrivateKey(name)
 	if err != nil {
 		return err
