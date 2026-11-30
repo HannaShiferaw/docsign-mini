@@ -6,257 +6,316 @@
 <title>docsign-mini — Document Signature Demo</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
-  body { font-family: Verdana, sans-serif; margin: 0; background: #F1F5F9; color: #3F3F3F; }
-  header { background: #5E1A59; color: #fff; padding: 28px 20px; }
+  /* ---------- Look: purple + gold, Verdana, one column, lots of space ---------- */
+  * { box-sizing: border-box; }
+  body { font-family: Verdana, sans-serif; margin: 0; background: #F1F5F9; color: #3F3F3F; line-height: 1.6; }
+  header { background: #5E1A59; color: #fff; padding: 28px 20px; text-align: center; }
   header .kicker { color: #D9BD7D; font-size: 12px; font-weight: bold; letter-spacing: 2px; }
-  header h1 { margin: 8px 0 4px; font-size: 28px; }
-  header p { color: #D667CF; margin: 0; }
-  main { max-width: 860px; margin: 0 auto; padding: 20px; }
-  .card { background: #fff; border-left: 6px solid #95288E; padding: 16px; margin: 14px 0; border-radius: 6px; }
-  .card.gold { border-left-color: #B38D34; }
-  .card.green { border-left-color: #15803d; }
-  h2 { color: #5E1A59; font-size: 18px; margin: 0 0 8px; }
-  .step { color: #B38D34; font-size: 12px; font-weight: bold; }
-  button { background: #5E1A59; color: #fff; border: none; padding: 10px 16px; font-family: Verdana, sans-serif; font-size: 14px; border-radius: 4px; cursor: pointer; margin: 4px 4px 4px 0; }
-  button:disabled { background: #64748B; cursor: not-allowed; }
+  header h1 { margin: 8px 0 4px; font-size: 26px; }
+  header p { color: #D667CF; margin: 0; font-size: 14px; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; }
+
+  /* ---------- Steps: 1 Upload, 2 Sign, 3 Approve, 4 Done ---------- */
+  .steps { display: flex; gap: 6px; margin: 4px 0 18px; }
+  .steps div { flex: 1; text-align: center; font-size: 12px; padding: 8px 2px; border-radius: 6px; background: #fff; color: #64748B; border: 1px solid #E2E8F0; }
+  .steps div.active { background: #5E1A59; color: #fff; font-weight: bold; }
+  .steps div.done { background: #D9BD7D; color: #5E1A59; font-weight: bold; }
+
+  /* ---------- Cards: one job per card ---------- */
+  .card { background: #fff; border-radius: 8px; padding: 20px; margin: 14px 0; border-top: 5px solid #95288E; }
+  .card.gold { border-top-color: #B38D34; }
+  .card.green { border-top-color: #15803d; }
+  h2 { color: #5E1A59; font-size: 18px; margin: 0 0 6px; }
+  p { margin: 8px 0; }
+  .muted { color: #64748B; font-size: 13px; }
+  .mono { font-family: monospace; word-break: break-all; font-size: 12px; background: #F1F5F9; padding: 10px; border-radius: 4px; }
+  .ok { color: #15803d; font-weight: bold; }
+  .bad { color: #b91c1c; font-weight: bold; }
+
+  /* ---------- Buttons: big, one main action per card ---------- */
+  button { background: #5E1A59; color: #fff; border: none; padding: 12px 20px; font-family: Verdana, sans-serif; font-size: 15px; border-radius: 6px; cursor: pointer; width: 100%; margin-top: 8px; }
+  button:disabled { background: #94A3B8; cursor: not-allowed; }
   button.gold { background: #B38D34; }
   button.green { background: #15803d; }
-  input[type=file] { font-family: Verdana, sans-serif; margin: 8px 0; }
-  .mono { font-family: monospace; word-break: break-all; font-size: 12px; background: #F1F5F9; padding: 8px; }
-  .ok { color: #15803d; font-weight: bold; } .bad { color: #b91c1c; font-weight: bold; }
-  .muted { color: #64748B; font-size: 13px; }
-  #qrcode, #qrcode2 { margin: 10px 0; }
-  #qrcode img, #qrcode2 img { border: 8px solid #fff; outline: 2px solid #B38D34; }
-  .preview { border: 2px solid #B38D34; border-radius: 6px; margin: 10px 0; background: #fff; overflow: hidden; }
-  .preview embed, .preview iframe { width: 100%; height: 500px; border: none; display: block; }
+  button.plain { background: #fff; color: #5E1A59; border: 2px solid #5E1A59; }
+  .row { display: flex; gap: 8px; }
+  .row button { flex: 1; }
+
+  /* ---------- Upload: a big, clear drop area ---------- */
+  .drop { border: 2px dashed #95288E; border-radius: 8px; padding: 24px 12px; text-align: center; cursor: pointer; display: block; }
+  .drop b { color: #5E1A59; font-size: 16px; }
+  input[type=file] { display: none; }
+
+  /* ---------- Result: stamp + QR first, document after ---------- */
+  .stamp { display: inline-block; border: 4px solid #B38D34; color: #B38D34; font-weight: bold; font-size: 22px; letter-spacing: 3px; padding: 6px 18px; border-radius: 8px; transform: rotate(-3deg); margin: 6px 0 12px; }
+  .stamp.approved { border-color: #15803d; color: #15803d; }
+  .stamp.rejected { border-color: #b91c1c; color: #b91c1c; }
+  .qr { text-align: center; margin: 12px 0; }
+  .qr img { border: 8px solid #fff; outline: 2px solid #B38D34; border-radius: 4px; }
+  .preview { border: 1px solid #E2E8F0; border-radius: 6px; margin: 12px 0; overflow: hidden; background: #fff; }
+  .preview embed { width: 100%; height: 420px; border: none; display: block; }
   .preview img { max-width: 100%; display: block; margin: 0 auto; }
   .preview pre { padding: 12px; white-space: pre-wrap; margin: 0; font-size: 13px; }
-  .stamp { display: inline-block; border: 4px solid #15803d; color: #15803d; font-weight: bold; font-size: 22px; letter-spacing: 3px; padding: 6px 18px; border-radius: 8px; transform: rotate(-4deg); margin: 10px 0; }
-  .stamp.rejected { border-color: #b91c1c; color: #b91c1c; }
   .hidden { display: none; }
+  details { background: #fff; border-radius: 8px; padding: 14px 20px; margin: 14px 0; }
+  details summary { cursor: pointer; color: #5E1A59; font-weight: bold; }
   footer { text-align: center; color: #64748B; font-size: 12px; padding: 20px; }
 </style>
 </head>
 <body>
 <header>
   <div class="kicker">COMMERCIAL BANK OF ETHIOPIA &nbsp;|&nbsp; DOCSIGN-MINI</div>
-  <h1>Document Signature — Live Demo</h1>
+  <h1>Document Signature</h1>
   <p>No handwriting. The signature is a QR code, like the code scanned at a supermarket.</p>
 </header>
-<main>
-  <p id="backend" class="muted">Backend: checking…</p>
-  <p class="muted">How it works: upload a real document (a PDF, a photo, a Word file) → make its fingerprint (SHA-256 hash) → signer locks it with a private key → approver gives the final yes → you see the approved document here, with its QR code. Change one letter afterwards and the check fails.</p>
 
+<main>
+  <!-- Steps: shows where you are. -->
+  <div class="steps" id="steps">
+    <div data-step="1">1 · Upload</div>
+    <div data-step="2">2 · Sign</div>
+    <div data-step="3">3 · Approve</div>
+    <div data-step="4">4 · Done</div>
+  </div>
+  <p id="backend" class="muted" style="text-align:center">Checking…</p>
+
+  <!-- Step 1: Upload a real document. -->
   <div class="card">
-    <div class="step">STEP 1 — UPLOAD A REAL DOCUMENT</div>
-    <h2>Upload a document</h2>
-    <p><input type="file" id="file" accept=".pdf,.txt,.png,.jpg,.jpeg,.doc,.docx"></p>
-    <p class="muted">Pick a PDF, a photo, or a Word file from your computer. Use a sample or a blank form, not a real customer's private papers.</p>
-    <button onclick="upload()">Upload — make the hash</button>
-    <button class="gold" onclick="useSample()">Use the sample loan instead</button>
-    <p>Document: <b id="docId">—</b> &nbsp; Status: <b id="status">—</b></p>
-    <p id="fileInfo" class="muted"></p>
-    <p>Hash (SHA-256):</p>
+    <h2>1 · Upload a document</h2>
+    <p class="muted">Pick a PDF, a photo, or a Word file. Use a sample or a blank form, not a real customer's private papers.</p>
+    <label class="drop" for="file"><b>Choose a file</b><br><span class="muted">PDF, photo, or Word — up to 10 MB</span></label>
+    <input type="file" id="file" accept=".pdf,.txt,.png,.jpg,.jpeg,.doc,.docx">
+    <p id="fileInfo" class="muted" style="text-align:center">No file chosen yet.</p>
+    <button onclick="upload()">Upload — make the fingerprint</button>
+    <button class="plain" onclick="useSample()">Use the sample loan instead</button>
+    <p>Document: <b id="docId">—</b> &nbsp;·&nbsp; Status: <b id="status">—</b></p>
+    <p class="muted">Fingerprint (SHA-256 hash):</p>
     <p class="mono" id="hash">—</p>
     <div id="preview1" class="preview hidden"></div>
   </div>
 
+  <!-- Step 2: Sign it. -->
   <div class="card gold">
-    <div class="step">STEP 2 — SIGN (PKI)</div>
-    <h2>Signer signs it</h2>
-    <p class="muted">PKI: the signer has a private key (secret) and a public key. A certificate (X.509) ties the public key to the signer. The program checks the certificate before it trusts the signature.</p>
+    <h2>2 · Sign it</h2>
+    <p class="muted">The signer locks the fingerprint with a private key. A certificate (X.509) proves who the signer is. The program checks the certificate first.</p>
     <button id="signBtn" onclick="signDoc()" disabled>Sign with the signer's key</button>
     <p id="cert" class="muted"></p>
     <p>Signed at: <b id="timestamp">—</b></p>
   </div>
 
+  <!-- Step 3: Approve it. -->
   <div class="card">
-    <div class="step">STEP 3 — APPROVE</div>
-    <h2>Approver approves it</h2>
+    <h2>3 · Approve it</h2>
     <p class="muted">Second pair of eyes. A document cannot be approved before it is signed.</p>
-    <button id="approveBtn" onclick="approveDoc()" disabled>Approve</button>
-    <button onclick="rejectDoc()" id="rejectBtn" disabled>Reject</button>
+    <div class="row">
+      <button id="approveBtn" class="green" onclick="approveDoc()" disabled>Approve</button>
+      <button id="rejectBtn" class="gold" onclick="rejectDoc()" disabled>Reject</button>
+    </div>
   </div>
 
-  <div class="card green hidden" id="approvedCard">
-    <div class="step">✅ APPROVED DOCUMENT — VIEW IT HERE</div>
-    <h2 id="approvedTitle">Approved document</h2>
-    <div id="stamp" class="stamp">✓ APPROVED</div>
-    <p><b>Scan this QR code — it is the signature:</b></p>
-    <div id="qrcode2"></div>
-    <p class="mono" id="qrtext2"></p>
-    <p>Signed by: <b id="apSigner">—</b> &nbsp; Approved by: <b id="apApprover">—</b></p>
+  <!-- Result: one place for the signed / approved document, its QR, and Verify. -->
+  <div class="card green hidden" id="resultCard">
+    <h2 id="resultTitle">Signed document</h2>
+    <div id="stamp" class="stamp">✓ SIGNED</div>
+    <div class="qr" id="qrcode"></div>
+    <p class="mono" id="qrtext"></p>
+    <p>Signed by: <b id="apSigner">—</b> &nbsp;·&nbsp; Approved by: <b id="apApprover">—</b></p>
     <p>Signed at: <b id="apTime">—</b></p>
     <p class="mono" id="apHash"></p>
     <div id="preview2" class="preview"></div>
-    <p><a id="downloadLink" href="#" download>⬇ Download the approved document</a></p>
+    <p><a id="downloadLink" href="#" download>⬇ Download this document</a></p>
     <button class="green" onclick="verifyDoc()">Verify this document now</button>
-    <p id="result2"></p>
-  </div>
-
-  <div class="card gold">
-    <div class="step">STEP 4 — VERIFY &amp; QR CODE</div>
-    <h2>Scan the signature</h2>
-    <button id="verifyBtn" onclick="verifyDoc()" disabled>Verify now</button>
     <p id="result"></p>
-    <div id="qrcode"></div>
-    <p class="mono" id="qrtext"></p>
   </div>
 
-  <div class="card">
-    <div class="step">CHAIN — EVERY EVENT, IN ORDER</div>
-    <h2>History</h2>
+  <!-- History and your documents: tucked away, so the page stays simple. -->
+  <details>
+    <summary>History — every step, in order</summary>
     <p class="muted">Each block points to the block before it. Change an old block and the chain breaks.</p>
     <div id="history"><p class="muted">No events yet.</p></div>
-  </div>
+  </details>
 
-  <div class="card hidden" id="myDocsCard">
-    <div class="step">YOUR DOCUMENTS</div>
-    <h2>All documents on this backend</h2>
+  <details id="myDocsCard" class="hidden">
+    <summary>Your documents</summary>
     <div id="myDocs"><p class="muted">None yet.</p></div>
-  </div>
+  </details>
 </main>
 <footer>docsign-mini — a tiny demo of the CBE Hyperledger Fabric document signature project. The file itself is never put on the chain, only its hash.</footer>
 
 <script>
-let doc = null, keyPair = null, signature = null, chain = [];
-let backendMode = false;
-let localFile = null, localBlobURL = null, localBytes = null, fileURL = null;
+/* ================= 1. State: everything the page remembers ================= */
+let doc = null;            // the current document, from the backend or the browser
+let backendMode = false;   // true when the Go backend answers, false on GitHub Pages
+let localFile = null, localBytes = null, localBlobURL = null, fileURL = null;
+let keyPair = null, signature = null;   // browser-only signing (GitHub Pages)
+let chain = [];            // browser-only history (GitHub Pages)
 
+/* ================= 2. Small helpers ================= */
+function el(id) { return document.getElementById(id); }
 async function sha256HexBuf(buf) {
   const h = await crypto.subtle.digest('SHA-256', buf);
-  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2,'0')).join('');
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
+function qrText() {
+  return 'DOCSIGN-MINI | Doc: ' + doc.id + ' | File: ' + doc.file + ' | Hash: ' + doc.hash +
+    ' | Signer: ' + doc.signer + ' | Status: ' + doc.status + ' | Signed at: ' + doc.timestamp +
+    ' | Verify: recompute SHA-256 of the file and compare it with this hash, then check the signature with the signer\'s public key.';
+}
+
+/* ================= 3. Steps + status: show where you are ================= */
+function updateSteps() {
+  // Next step to do: 1 = upload, 2 = sign, 3 = approve, 0 = finished.
+  const next = !doc ? 1 : { 'PENDING': 2, 'SIGNED': 3, 'APPROVED': 0, 'REJECTED': 3 }[doc.status] || 1;
+  document.querySelectorAll('#steps div').forEach(function (d) {
+    const n = +d.dataset.step;
+    d.classList.toggle('done', doc && doc.status === 'APPROVED' ? true : n < next);
+    d.classList.toggle('active', n === next);
+  });
+}
+function setDocUI(d) {
+  doc = d;
+  el('docId').textContent = d.id;
+  el('status').textContent = d.status;
+  el('hash').textContent = d.hash;
+  el('fileInfo').textContent = d.file + (d.size ? ' — ' + Math.round(d.size / 1024) + ' KB' : '');
+  el('signBtn').disabled = d.status !== 'PENDING';
+  el('approveBtn').disabled = d.status !== 'SIGNED';
+  el('rejectBtn').disabled = !(d.status === 'PENDING' || d.status === 'SIGNED');
+  el('timestamp').textContent = d.timestamp || '—';
+  updateSteps();
+  if (d.status === 'SIGNED' || d.status === 'APPROVED' || d.status === 'REJECTED') showResult();
+  else el('resultCard').classList.add('hidden');
+}
+
+/* ================= 4. Preview: show the document itself ================= */
+function showPreview(box, url, file, text) {
+  const name = (file || '').toLowerCase();
+  if (name.endsWith('.pdf')) {
+    box.innerHTML = '<embed src="' + url + '" type="application/pdf">';
+  } else if (/\.(png|jpg|jpeg|gif|webp)$/.test(name)) {
+    box.innerHTML = '<img src="' + url + '" alt="document preview">';
+  } else if (text != null) {
+    box.innerHTML = '<pre></pre>';
+    box.querySelector('pre').textContent = text;
+  } else if (name.endsWith('.txt')) {
+    box.innerHTML = '<pre>Loading…</pre>';
+    fetch(url).then(function (r) { return r.text(); }).then(function (t) {
+      box.innerHTML = '<pre></pre>'; box.querySelector('pre').textContent = t;
+    }).catch(function () { box.innerHTML = '<p style="padding:16px">Could not show this file here. <a href="' + url + '" target="_blank">Open it here</a></p>'; });
+  } else {
+    box.innerHTML = '<p style="padding:16px">Preview is not shown in the browser for this file type (' + file + ').<br><a href="' + url + '" target="_blank">Open / download it here</a></p>';
+  }
+  box.classList.remove('hidden');
+}
+
+/* ================= 5. Result card: stamp, QR, document, verify ================= */
+function showResult() {
+  const card = el('resultCard');
+  card.classList.remove('hidden');
+  el('resultTitle').textContent = doc.status === 'APPROVED' ? 'Approved document' : doc.status === 'REJECTED' ? 'Rejected document' : 'Signed document';
+  const stamp = el('stamp');
+  stamp.textContent = doc.status === 'APPROVED' ? '✓ APPROVED' : doc.status === 'REJECTED' ? '✕ REJECTED' : '✓ SIGNED';
+  stamp.className = 'stamp' + (doc.status === 'APPROVED' ? ' approved' : doc.status === 'REJECTED' ? ' rejected' : '');
+  el('apSigner').textContent = doc.signer || '—';
+  el('apApprover').textContent = doc.approver || '—';
+  el('apTime').textContent = doc.timestamp || '—';
+  el('apHash').textContent = 'SHA-256: ' + doc.hash;
+  if (fileURL) {
+    showPreview(el('preview2'), fileURL, doc.file, null);
+    const dl = el('downloadLink');
+    dl.href = fileURL; dl.download = doc.file;
+  }
+  renderQR();
+}
+// The one and only QR code on the page. Called every time the document changes.
+function renderQR() {
+  const q = el('qrcode');
+  q.innerHTML = '';
+  el('qrtext').textContent = '';
+  if (!doc || (doc.status !== 'SIGNED' && doc.status !== 'APPROVED')) return;
+  el('qrtext').textContent = qrText();
+  if (backendMode) {
+    // ?ts= stops the browser showing an old, cached picture.
+    const img = document.createElement('img');
+    img.src = '/api/documents/' + doc.id + '/qr?ts=' + Date.now();
+    img.width = 220; img.height = 220; img.alt = 'QR code signature';
+    img.onerror = function () { q.innerHTML = '<p class="bad">QR picture did not load from the backend. The QR text is shown below it.</p>'; };
+    q.appendChild(img);
+  } else if (signature && typeof QRCode !== 'undefined') {
+    new QRCode(q, { text: qrText(), width: 220, height: 220 });
+  } else if (signature) {
+    q.innerHTML = '<p class="mono">' + qrText() + '</p>';  // QR library did not load: show the text
+  }
+}
+
+/* ================= 6. History (chain) ================= */
 async function blockHash(b) {
-  const t = new TextEncoder().encode(b.index + '|' + b.time + '|' + b.doc + '|' + b.action + '|' + b.actor + '|' + b.detail + '|' + b.prev);
-  return sha256HexBuf(t);
+  return sha256HexBuf(new TextEncoder().encode(b.index + '|' + b.time + '|' + b.doc + '|' + b.action + '|' + b.actor + '|' + b.detail + '|' + b.prev));
 }
-async function addBlock(action, actor, detail) {
-  const prev = chain.length ? chain[chain.length-1].hash : '';
+async function addBlock(action, actor, detail) {  // browser-only mode
+  const prev = chain.length ? chain[chain.length - 1].hash : '';
   const b = { index: chain.length, time: new Date().toISOString(), doc: doc.id, action, actor, detail, prev };
   b.hash = await blockHash(b);
   chain.push(b);
   renderHistory();
 }
 function renderHistory() {
-  document.getElementById('history').innerHTML = chain.map(b =>
-    '<p>#' + b.index + ' ' + b.time + ' — <b>' + b.action + '</b> by ' + b.actor + ' — ' + b.detail + '<br><span class="mono">hash ' + b.hash.slice(0,16) + '…</span></p>').join('') || '<p class="muted">No events yet.</p>';
+  el('history').innerHTML = chain.map(function (b) {
+    return '<p>#' + b.index + ' ' + b.time + ' — <b>' + b.action + '</b> by ' + b.actor + ' — ' + b.detail +
+      '<br><span class="mono">hash ' + b.hash.slice(0, 16) + '…</span></p>';
+  }).join('') || '<p class="muted">No events yet.</p>';
 }
-// Show the document itself: PDF in the page, photo as a picture, text as text.
-function showPreview(el, url, file, text) {
-  const name = (file || '').toLowerCase();
-  if (name.endsWith('.pdf')) {
-    el.innerHTML = '<embed src="' + url + '" type="application/pdf">';
-  } else if (name.match(/\.(png|jpg|jpeg|gif|webp)$/)) {
-    el.innerHTML = '<img src="' + url + '" alt="document preview">';
-  } else if (text != null) {
-    el.innerHTML = '<pre></pre>';
-    el.querySelector('pre').textContent = text;
-  } else {
-    el.innerHTML = '<p style="padding:16px">Preview is not shown in the browser for this file type (' + file + ').<br><a href="' + url + '" target="_blank">Open / download it here</a></p>';
-  }
-  el.classList.remove('hidden');
+async function loadDocHistory() {  // backend mode: read history from the server
+  try {
+    const h = await fetch('/api/documents/' + doc.id + '/history');
+    const hj = await h.json();
+    chain = (hj.history || []).map(function (b) {
+      return { index: b.index, time: b.time, doc: b.doc_id || doc.id, action: b.action, actor: b.actor, detail: b.detail, prev: b.prev_hash || '', hash: b.hash };
+    });
+    renderHistory();
+  } catch (e) { /* history is extra; the document still works without it */ }
 }
-function setDocUI(d) {
-  doc = d;
-  document.getElementById('docId').textContent = d.id;
-  document.getElementById('status').textContent = d.status;
-  document.getElementById('hash').textContent = d.hash;
-  document.getElementById('fileInfo').textContent = d.file + (d.size ? ' — ' + Math.round(d.size/1024) + ' KB' : '');
-  document.getElementById('signBtn').disabled = d.status !== 'PENDING';
-  document.getElementById('approveBtn').disabled = d.status !== 'SIGNED';
-  document.getElementById('rejectBtn').disabled = !(d.status === 'PENDING' || d.status === 'SIGNED');
-  document.getElementById('verifyBtn').disabled = !d.status || d.status === 'PENDING';
-  document.getElementById('timestamp').textContent = d.timestamp || '—';
-  if (d.status === 'APPROVED' || d.status === 'REJECTED') showApprovedView();
-}
-function showApprovedView() {
-  const card = document.getElementById('approvedCard');
-  card.classList.remove('hidden');
-  document.getElementById('approvedTitle').textContent = doc.file + ' — ' + doc.id;
-  const stamp = document.getElementById('stamp');
-  stamp.textContent = doc.status === 'APPROVED' ? '✓ APPROVED' : '✕ REJECTED';
-  stamp.classList.toggle('rejected', doc.status !== 'APPROVED');
-  document.getElementById('apSigner').textContent = doc.signer || '—';
-  document.getElementById('apApprover').textContent = doc.approver || '—';
-  document.getElementById('apTime').textContent = doc.timestamp || '—';
-  document.getElementById('apHash').textContent = 'SHA-256: ' + doc.hash;
-  if (fileURL) {
-    showPreview(document.getElementById('preview2'), fileURL, doc.file, null);
-    const dl = document.getElementById('downloadLink');
-    dl.href = fileURL; dl.download = doc.file;
-  }
-  renderApprovedQR();
-}
-// Draw the QR code at the top of the approved card. This is called
-// every time the document changes, not just once, so the QR cannot
-// be lost if another step runs after approval.
-function renderApprovedQR() {
-  const q2 = document.getElementById('qrcode2');
-  if (!q2) return;
-  q2.innerHTML = '';
-  document.getElementById('qrtext2').textContent = '';
-  if (doc.status !== 'SIGNED' && doc.status !== 'APPROVED') return;
-  if (backendMode) {
-    // ?ts= stops the browser showing an old, cached (or failed) picture.
-    const img = document.createElement('img');
-    img.src = '/api/documents/' + doc.id + '/qr?ts=' + Date.now();
-    img.width = 220; img.height = 220; img.alt = 'QR code signature';
-    img.onerror = function () {
-      q2.innerHTML = '<p class="bad">QR picture did not load from the backend.</p>';
-      document.getElementById('qrtext2').textContent = qrText();
-    };
-    q2.appendChild(img);
-    document.getElementById('qrtext2').textContent = qrText();
-  } else if (signature) {
-    if (typeof QRCode !== 'undefined') {
-      new QRCode(q2, { text: qrText(), width: 220, height: 220 });
-      document.getElementById('qrtext2').textContent = qrText();
-    } else {
-      // QR library did not load (no internet / CDN blocked): show the
-      // QR text itself, so the signature is never invisible.
-      q2.innerHTML = '<p class="mono">' + qrText() + '</p>';
-    }
-  }
-}
+
+/* ================= 7. Your documents (backend only) ================= */
 async function loadMyDocs() {
   if (!backendMode) return;
   try {
-    const r = await fetch('/api/documents'); const j = await r.json();
+    const r = await fetch('/api/documents');
+    const j = await r.json();
     const list = j.documents || [];
     if (!list.length) return;
-    document.getElementById('myDocsCard').classList.remove('hidden');
-    document.getElementById('myDocs').innerHTML = list.map(d =>
-      '<p><a href="#" onclick="loadDoc(\'' + d.id + '\');return false;">' + d.id + '</a> — ' + d.file + ' — <b>' + d.status + '</b></p>').join('');
+    el('myDocsCard').classList.remove('hidden');
+    el('myDocs').innerHTML = list.map(function (d) {
+      return '<p><a href="#" onclick="loadDoc(\'' + d.id + '\');return false;">' + d.id + '</a> — ' + d.file + ' — <b>' + d.status + '</b></p>';
+    }).join('');
   } catch (e) { /* ignore */ }
 }
 async function loadDoc(id) {
-  const r = await fetch('/api/documents/' + id); doc = await r.json();
+  const r = await fetch('/api/documents/' + id);
+  doc = await r.json();
   fileURL = '/api/documents/' + id + '/file';
   chain = [];
-  try {
-    const h = await fetch('/api/documents/' + id + '/history'); const hj = await h.json();
-    chain = (hj.history || []).map(b => ({ index: b.index, time: b.time, doc: b.doc_id || id, action: b.action, actor: b.actor, detail: b.detail, prev: b.prev_hash || '', hash: b.hash }));
-    renderHistory();
-  } catch (e) {}
+  await loadDocHistory();
   setDocUI(doc);
-  showPreview(document.getElementById('preview1'), fileURL, doc.file, null);
-  if (doc.status === 'SIGNED' || doc.status === 'APPROVED') makeQR();
-  renderApprovedQR();
+  showPreview(el('preview1'), fileURL, doc.file, null);
+  renderQR();
 }
+
+/* ================= 8. Actions: upload, sign, approve, reject, verify ================= */
+el('file').addEventListener('change', function (e) {
+  localFile = e.target.files[0] || null;
+  if (localFile) el('fileInfo').textContent = localFile.name + ' — ' + Math.round(localFile.size / 1024) + ' KB — press Upload.';
+});
 function useSample() {
   localFile = new File(["LOAN AGREEMENT — SAMPLE ONLY\n\nBorrower: Abebe Tesfaye\nLender: Commercial Bank of Ethiopia\nAmount: 500,000 ETB\nPurpose: Small business loan"], "sample-loan.txt", { type: 'text/plain' });
-  document.getElementById('fileInfo').textContent = 'Sample loan (text) — ready to upload.';
+  el('fileInfo').textContent = 'Sample loan (text) — ready to upload.';
   upload();
 }
-document.getElementById('file').addEventListener('change', e => {
-  localFile = e.target.files[0] || null;
-  if (localFile) document.getElementById('fileInfo').textContent = localFile.name + ' — ' + Math.round(localFile.size/1024) + ' KB — press Upload.';
-});
 async function upload() {
-  if (!localFile && !backendMode) { alert('Choose a file first, or press "Use the sample loan instead".'); return; }
-  if (!localFile) { alert('Choose a file first.'); return; }
+  if (!localFile) { alert('Choose a file first, or press "Use the sample loan instead".'); return; }
   localBytes = await localFile.arrayBuffer();
+  el('result').textContent = '';
+  el('cert').textContent = '';
   if (backendMode) {
     const fd = new FormData(); fd.append('file', localFile);
     const r = await fetch('/api/documents/upload', { method: 'POST', body: fd });
@@ -265,9 +324,7 @@ async function upload() {
     fileURL = '/api/documents/' + j.id + '/file';
     chain = []; renderHistory();
     setDocUI(j);
-    showPreview(document.getElementById('preview1'), fileURL, j.file, null);
-    document.getElementById('result').textContent = '';
-    document.getElementById('approvedCard').classList.add('hidden');
+    showPreview(el('preview1'), fileURL, j.file, null);
     loadMyDocs();
     return;
   }
@@ -277,54 +334,40 @@ async function upload() {
   localBlobURL = URL.createObjectURL(localFile);
   fileURL = localBlobURL;
   setDocUI({ id: 'DOC-001', file: localFile.name, hash, status: 'PENDING', signer: '', approver: '', timestamp: '', size: localFile.size });
-  document.getElementById('approvedCard').classList.add('hidden');
-  document.getElementById('result').textContent = '';
-  if (localFile.type.startsWith('text/')) {
-    showPreview(document.getElementById('preview1'), fileURL, localFile.name, await localFile.text());
-  } else {
-    showPreview(document.getElementById('preview1'), fileURL, localFile.name, null);
-  }
-  await addBlock('REGISTER', 'maker', 'hash ' + hash.slice(0,16) + '…');
+  showPreview(el('preview1'), fileURL, localFile.name, localFile.type.startsWith('text/') ? await localFile.text() : null);
+  await addBlock('REGISTER', 'maker', 'hash ' + hash.slice(0, 16) + '…');
 }
 async function signDoc() {
   if (!doc || doc.status !== 'PENDING') return;
   if (backendMode) {
-    const r = await fetch('/api/documents/' + doc.id + '/sign', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ signer: 'signer' }) });
+    const r = await fetch('/api/documents/' + doc.id + '/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signer: 'signer' }) });
     const j = await r.json();
     if (!r.ok) { alert(j.error || 'Sign failed'); return; }
-    document.getElementById('cert').textContent = 'Certificate check: OK — signer — CBE DocSign Mini, ECDSA P-256, X.509, valid 1 year.';
-    setDocUI(j); makeQR(); loadDocHistory(); return;
+    el('cert').textContent = 'Certificate check: OK — signer — CBE DocSign Mini, ECDSA P-256, X.509, valid 1 year.';
+    setDocUI(j); renderQR(); loadDocHistory(); return;
   }
-  keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign','verify']);
-  const hashBytes = new Uint8Array(doc.hash.match(/../g).map(h => parseInt(h, 16)));
+  keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const hashBytes = new Uint8Array(doc.hash.match(/../g).map(function (h) { return parseInt(h, 16); }));
   signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.privateKey, hashBytes);
   doc.signer = 'signer'; doc.status = 'SIGNED';
   doc.timestamp = new Date().toISOString();
-  document.getElementById('cert').textContent = 'Certificate check: OK — signer — CBE DocSign Mini, ECDSA P-256, X.509, valid 1 year.';
+  el('cert').textContent = 'Certificate check: OK — signer — CBE DocSign Mini, ECDSA P-256, X.509, valid 1 year.';
   setDocUI(doc);
-  await addBlock('SIGN', 'signer', 'signed hash ' + doc.hash.slice(0,16) + '… at ' + doc.timestamp);
-  makeQR();
-}
-async function loadDocHistory() {
-  try {
-    const h = await fetch('/api/documents/' + doc.id + '/history'); const hj = await h.json();
-    chain = (hj.history || []).map(b => ({ index: b.index, time: b.time, doc: b.doc_id || doc.id, action: b.action, actor: b.actor, detail: b.detail, prev: b.prev_hash || '', hash: b.hash }));
-    renderHistory();
-  } catch (e) {}
+  await addBlock('SIGN', 'signer', 'signed hash ' + doc.hash.slice(0, 16) + '… at ' + doc.timestamp);
+  renderQR();
 }
 async function approveDoc() {
   if (!doc || doc.status !== 'SIGNED') return;
   if (backendMode) {
-    const r = await fetch('/api/documents/' + doc.id + '/approve', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ approver: 'approver' }) });
+    const r = await fetch('/api/documents/' + doc.id + '/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approver: 'approver' }) });
     const j = await r.json();
     if (!r.ok) { alert(j.error || 'Approve failed'); return; }
-    setDocUI(j); makeQR(); renderApprovedQR(); loadDocHistory(); loadMyDocs(); return;
+    setDocUI(j); renderQR(); loadDocHistory(); loadMyDocs(); return;
   }
   doc.status = 'APPROVED'; doc.approver = 'approver';
   setDocUI(doc);
   await addBlock('APPROVE', 'approver', 'second pair of eyes — approved');
-  makeQR();
-  renderApprovedQR();
+  renderQR();
 }
 async function rejectDoc() {
   if (!doc || (doc.status !== 'PENDING' && doc.status !== 'SIGNED')) return;
@@ -338,51 +381,43 @@ async function rejectDoc() {
   setDocUI(doc);
   await addBlock('REJECT', 'approver', 'rejected — fix it and upload a new version');
 }
-function qrText() {
-  return 'DOCSIGN-MINI | Doc: ' + doc.id + ' | File: ' + doc.file + ' | Hash: ' + doc.hash + ' | Signer: ' + doc.signer + ' | Status: ' + doc.status + ' | Signed at: ' + doc.timestamp + ' | Verify: recompute SHA-256 of the file and compare it with this hash, then check the signature with the signer\'s public key.';
-}
-function makeQR() {
-  const el = document.getElementById('qrcode'); el.innerHTML = '';
-  if (backendMode) {
-    el.innerHTML = '<img src="/api/documents/' + doc.id + '/qr?ts=' + Date.now() + '" width="200" height="200" alt="QR code signature">';
-  } else {
-    new QRCode(el, { text: qrText(), width: 200, height: 200 });
-  }
-  document.getElementById('qrtext').textContent = qrText();
-  renderApprovedQR();
-}
 async function verifyDoc() {
   if (!doc) return;
-  const out = (html) => { document.getElementById('result').innerHTML = html; document.getElementById('result2').innerHTML = html; };
   if (backendMode) {
-    const r = await fetch('/api/documents/' + doc.id + '/verify'); const j = await r.json();
-    out(j.valid ? '<span class="ok">VALID — file unchanged, signature OK, signed by ' + (doc.signer || 'signer') + '.</span>'
-      : '<span class="bad">FAILED — ' + (j.reason || 'check failed') + '.</span>');
+    const r = await fetch('/api/documents/' + doc.id + '/verify');
+    const j = await r.json();
+    el('result').innerHTML = j.valid
+      ? '<span class="ok">VALID — file unchanged, signature OK, signed by ' + (doc.signer || 'signer') + '.</span>'
+      : '<span class="bad">FAILED — ' + (j.reason || 'check failed') + '.</span>';
     return;
   }
-  if (!localBytes) { out('<span class="bad">No file in this browser any more — upload it again to verify.</span>'); return; }
+  if (!localBytes) { el('result').innerHTML = '<span class="bad">No file in this browser any more — upload it again to verify.</span>'; return; }
   const nowHash = await sha256HexBuf(localBytes);
   if (nowHash !== doc.hash) {
-    out('<span class="bad">FAILED — the file was changed after upload.</span><br>Old hash: <span class="mono">' + doc.hash + '</span><br>New hash: <span class="mono">' + nowHash + '</span>');
+    el('result').innerHTML = '<span class="bad">FAILED — the file was changed after upload.</span><br>Old hash: <span class="mono">' + doc.hash + '</span><br>New hash: <span class="mono">' + nowHash + '</span>';
     return;
   }
   if (signature) {
-    const hashBytes = new Uint8Array(doc.hash.match(/../g).map(h => parseInt(h, 16)));
+    const hashBytes = new Uint8Array(doc.hash.match(/../g).map(function (h) { return parseInt(h, 16); }));
     const okSig = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.publicKey, signature, hashBytes);
-    if (!okSig) { out('<span class="bad">FAILED — signature does not match.</span>'); return; }
+    if (!okSig) { el('result').innerHTML = '<span class="bad">FAILED — signature does not match.</span>'; return; }
   }
-  for (const b of chain) { if ((await blockHash(b)) !== b.hash) { out('<span class="bad">FAILED — chain block ' + b.index + ' was changed.</span>'); return; } }
-  out('<span class="ok">VALID — file unchanged, signature OK, signed by ' + doc.signer + ', chain OK (' + chain.length + ' blocks).</span>');
+  for (const b of chain) {
+    if ((await blockHash(b)) !== b.hash) { el('result').innerHTML = '<span class="bad">FAILED — chain block ' + b.index + ' was changed.</span>'; return; }
+  }
+  el('result').innerHTML = '<span class="ok">VALID — file unchanged, signature OK, signed by ' + doc.signer + ', chain OK (' + chain.length + ' blocks).</span>';
 }
-// Backend check: if this page is served by the Go backend, /api/health answers.
-fetch('/api/health').then(r => r.json()).then(() => {
+
+/* ================= 9. Start: is the backend here? ================= */
+fetch('/api/health').then(function (r) { return r.json(); }).then(function () {
   backendMode = true;
-  document.getElementById('backend').textContent = 'Backend: connected — this page is served by the Go backend (Render / go run . serve). Your uploaded file is stored on the backend, so you can view the approved document here.';
+  el('backend').textContent = 'Backend: connected — your uploaded file is stored on the backend, so you can open the approved document again later.';
   loadMyDocs();
-}).catch(() => {
+}).catch(function () {
   backendMode = false;
-  document.getElementById('backend').textContent = 'Backend: not connected here — running in your browser only (GitHub Pages). Your file stays in this browser tab; upload, sign, approve and view it here.';
+  el('backend').textContent = 'Running in your browser only (GitHub Pages). Your file stays in this browser tab.';
 });
+updateSteps();
 </script>
 </body>
 </html>
