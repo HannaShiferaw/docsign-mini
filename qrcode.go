@@ -7,9 +7,10 @@ package main
 // that is scanned at a supermarket till.
 //
 // Scan it with a phone camera and you see, in plain text:
-//   which document it is, its hash, who signed it, when, and its status.
-// Then the program checks that text against the file and the chain.
-// If the file was changed, or the signature is fake, the check fails.
+//   which document it is, its version, its hash, who signed it,
+//   when, and its status. Then the program checks that text against
+//   the file and the chain. If the file was changed, or the signature
+//   is fake, the check fails.
 //
 // In the real CBE system the QR code would open a verification page.
 // Here it holds the verification text itself, so it works offline.
@@ -23,16 +24,23 @@ import (
 // VerificationText is what goes inside the QR code.
 func VerificationText(d Document) string {
 	return fmt.Sprintf(
-		"DOCSIGN-MINI | Doc: %s | File: %s | Hash: %s | Signer: %s | Status: %s | Signed at: %s | Signature: %s... | Verify: recompute SHA-256 of the file and compare it with this hash, then check the signature with the signer's public key.",
-		d.ID, d.File, d.Hash, d.Signer, d.Status, d.Timestamp, d.SignatureR)
+		"CBE-FIRMA | Doc: %s v%d | File: %s | Hash: %s | Signer: %s | Status: %s | Signed at: %s | Signature: %s... | Verify: recompute SHA-256 of the file and compare it with this hash, then check the signature with the signer's public key.",
+		d.ID, d.Version, d.File, d.Hash, d.Signer, d.Status, d.Timestamp, d.SignatureR)
 }
 
-// QRFileName is the PNG file made for one document.
-func QRFileName(id string) string { return id + "-qr.png" }
+// QRFileName is the PNG file made for one document version.
+func QRFileName(id string, version int) string {
+	return fmt.Sprintf("%s-v%d-qr.png", id, version)
+}
+
+// QRBytes returns the QR code as PNG bytes, for the web API.
+func QRBytes(d Document) ([]byte, error) {
+	return qrcode.Encode(VerificationText(d), qrcode.Medium, 256)
+}
 
 // MakeQRCode writes the QR code as a PNG file you can print or share.
 func MakeQRCode(d Document) error {
-	return qrcode.WriteFile(VerificationText(d), qrcode.Medium, 256, QRFileName(d.ID))
+	return qrcode.WriteFile(VerificationText(d), qrcode.Medium, 256, QRFileName(d.ID, d.Version))
 }
 
 // PrintQRCode draws the same QR code in the terminal with blocks,
@@ -53,6 +61,6 @@ func PrintQRCode(d Document) error {
 		}
 		fmt.Println()
 	}
-	fmt.Println("Saved as:", QRFileName(d.ID))
+	fmt.Println("Saved as:", QRFileName(d.ID, d.Version))
 	return nil
 }

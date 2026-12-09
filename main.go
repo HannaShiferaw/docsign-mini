@@ -7,18 +7,22 @@ package main
 // Then try the steps one by one:
 //
 //   go run . keys
-//   go run . upload sample.txt
+//   go run . upload sample.pdf
 //   go run . sign DOC-001 signer
 //   go run . approve DOC-001 approver
+//   go run . reject DOC-002 "amount does not match"
+//   go run . newversion DOC-002 sample.pdf
 //   go run . verify DOC-001
 //   go run . history DOC-001
 //   go run . qr DOC-001
 //   go run . list
 //
-// The three people in this mini system are:
-//   maker    — uploads the document
+// The four people in this prototype are:
+//   maker    — uploads the PDF
 //   signer   — signs it with their private key
-//   approver — gives the final approval (the second pair of eyes)
+//   approver — gives the final approval (the second pair of eyes),
+//              or rejects it with a reason
+//   verifier — reads and verifies only
 //
 // There is no handwritten signature here. The signature is a QR code,
 // like the code scanned at a supermarket. Scan it and you see the
@@ -27,6 +31,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 func main() {
@@ -42,8 +47,11 @@ func main() {
 	case "keys":
 		makeKeys()
 	case "upload":
-		needArg(3, "upload <file>")
+		needArg(3, "upload <file.pdf>")
 		upload(os.Args[2])
+	case "newversion":
+		needArg(4, "newversion <doc-id> <file.pdf>")
+		newVersion(os.Args[2], os.Args[3])
 	case "sign":
 		needArg(4, "sign <doc-id> <signer>")
 		sign(os.Args[2], os.Args[3])
@@ -51,8 +59,8 @@ func main() {
 		needArg(4, "approve <doc-id> <approver>")
 		approve(os.Args[2], os.Args[3])
 	case "reject":
-		needArg(3, "reject <doc-id>")
-		reject(os.Args[2])
+		needArg(4, "reject <doc-id> <reason>")
+		reject(os.Args[2], os.Args[3])
 	case "verify":
 		needArg(3, "verify <doc-id>")
 		verify(os.Args[2])
@@ -70,19 +78,20 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("docsign-mini — a tiny document signature system")
+	fmt.Println("docsign-mini — the CBE Firma document signature prototype")
 	fmt.Println()
-	fmt.Println("  go run . serve                   Start the backend on http://localhost:8080")
-	fmt.Println("  go run . demo                    Run the whole story once")
-	fmt.Println("  go run . keys                    Make keys for maker, signer, approver")
-	fmt.Println("  go run . upload sample.txt       Upload a file (hash it, register it)")
-	fmt.Println("  go run . sign DOC-001 signer     Sign it with the signer's key")
-	fmt.Println("  go run . approve DOC-001 approver  Approve it (only after signing)")
-	fmt.Println("  go run . reject DOC-001          Reject it")
-	fmt.Println("  go run . verify DOC-001          Check the file, signature, certificate and chain")
-	fmt.Println("  go run . history DOC-001         Show every event for one document")
-	fmt.Println("  go run . qr DOC-001              Show the QR-code signature to scan")
-	fmt.Println("  go run . list                    Show all documents")
+	fmt.Println("  go run . serve                              Start the backend on http://localhost:8080")
+	fmt.Println("  go run . demo                               Run the whole story once")
+	fmt.Println("  go run . keys                               Make keys for maker, signer, approver, verifier")
+	fmt.Println("  go run . upload sample.pdf                  Upload a PDF (hash it, register it)")
+	fmt.Println("  go run . sign DOC-001 signer                Sign it with the signer's key")
+	fmt.Println("  go run . approve DOC-001 approver           Approve it (only after signing)")
+	fmt.Println("  go run . reject DOC-001 \"reason\"            Reject it, with a reason")
+	fmt.Println("  go run . newversion DOC-001 sample.pdf      Upload a corrected file as a new version")
+	fmt.Println("  go run . verify DOC-001                     Check the file, signature, certificate and chain")
+	fmt.Println("  go run . history DOC-001                    Show every event for one document")
+	fmt.Println("  go run . qr DOC-001                         Show the QR-code signature to scan")
+	fmt.Println("  go run . list                               Show all documents")
 }
 
 func needArg(n int, want string) {
@@ -98,7 +107,7 @@ func fail(err error) {
 }
 
 func makeKeys() {
-	for _, name := range []string{"maker", "signer", "approver"} {
+	for _, name := range []string{"maker", "signer", "approver", "verifier"} {
 		if err := MakeKeys(name); err != nil {
 			fail(err)
 		}
@@ -111,8 +120,28 @@ func makeKeys() {
 	}
 }
 
-func nextDocID(s *Store) string {
-	return fmt.Sprintf("DOC-%03d", len(s.Docs)+1)
+// uploadFile reads a PDF from disk, checks it really is a PDF,
+// and registers it as a document. It returns the document.
+func uploadFile(s *Store, file string, id string, version int, maker string) (Document, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return Document{}, err
+	}
+	if !isPDF(data, filepath.Base(file)) {
+		return Document{}, fmt.Errorf("only PDF files are accepted — %s is not a PDF", file)
+	}
+	doc := NewDocument(id, version, filepath.Base(file), HashBytes(data), maker)
+	doc.Size = int64(len(data))
+	doc.Type = "application/pdf"
+	if err := storeUpload(doc, data); err != nil {
+		return Document{}, err
+	}
+	s.Docs[docKey(id, version)] = doc
+	s.Chain.Add(id, version, doc.Hash, "", "UPLOAD", StatusUploaded)
+	if err := s.Save(); err != nil {
+		return Document{}, err
+	}
+	return doc, nil
 }
 
 func upload(file string) {
@@ -120,22 +149,39 @@ func upload(file string) {
 	if err != nil {
 		fail(err)
 	}
-	hash, err := HashFile(file)
+	if err := CheckUpload(RoleMaker); err != nil {
+		fail(err)
+	}
+	id := s.NextDocID()
+	doc, err := uploadFile(s, file, id, 1, "maker")
 	if err != nil {
 		fail(err)
 	}
-	id := nextDocID(s)
-	doc := NewDocument(id, file, hash, "maker")
-	doc.Status = "PENDING"
-	s.Docs[id] = doc
-	s.Chain.Add(id, "REGISTER", "maker", "hash "+hash[:16]+"...")
-	if err := s.Save(); err != nil {
+	fmt.Println("Uploaded", file)
+	fmt.Println("Document:", doc.ID, "v"+fmt.Sprint(doc.Version), " Status: UPLOADED")
+	fmt.Println("Hash (SHA-256):", doc.Hash)
+	fmt.Println("Only the hash went on the ledger. The PDF itself stays off-chain.")
+}
+
+func newVersion(id, file string) {
+	s, err := Load()
+	if err != nil {
 		fail(err)
 	}
-	fmt.Println("Uploaded", file)
-	fmt.Println("Document:", id, " Status: PENDING")
-	fmt.Println("Hash (SHA-256):", hash)
-	fmt.Println("Only the hash went on the chain. The file itself stays off-chain.")
+	latest, ok := s.Latest(id)
+	if !ok {
+		fail(fmt.Errorf("no document %s", id))
+	}
+	if err := CheckNewVersion(&latest, RoleMaker); err != nil {
+		fail(err)
+	}
+	doc, err := uploadFile(s, file, id, latest.Version+1, "maker")
+	if err != nil {
+		fail(err)
+	}
+	fmt.Println("Uploaded a corrected file as a new version.")
+	fmt.Println("Document:", doc.ID, "v"+fmt.Sprint(doc.Version), " Status: UPLOADED")
+	fmt.Println("Hash (SHA-256):", doc.Hash)
 }
 
 func sign(id, signer string) {
@@ -143,7 +189,7 @@ func sign(id, signer string) {
 	if err != nil {
 		fail(err)
 	}
-	doc, ok := s.Docs[id]
+	doc, ok := s.Latest(id)
 	if !ok {
 		fail(fmt.Errorf("no document %s", id))
 	}
@@ -151,24 +197,28 @@ func sign(id, signer string) {
 	if err != nil {
 		fail(err)
 	}
+	// PKI: check the signer's certificate before trusting the signature.
+	if err := CheckCertificate(signer); err != nil {
+		fail(err)
+	}
 	r, sigS, err := SignHash(priv, doc.Hash)
 	if err != nil {
 		fail(err)
 	}
-	if err := doc.Sign(signer, r, sigS); err != nil {
+	certID, err := CertID(signer)
+	if err != nil {
 		fail(err)
 	}
-	// PKI + timestamp: check the signer's certificate, then stamp the time.
-	if err := CheckCertificate(signer); err != nil {
+	if err := SignDocument(&doc, signer, RoleOf(signer), r, sigS, certID); err != nil {
 		fail(err)
 	}
 	doc.Timestamp, doc.TimestampHash = TrustedTimestamp(doc.Hash)
-	s.Docs[id] = doc
-	s.Chain.Add(id, "SIGN", signer, "signed hash "+doc.Hash[:16]+"... at "+doc.Timestamp)
+	s.Docs[docKey(id, doc.Version)] = doc
+	s.Chain.Add(id, doc.Version, doc.Hash, certID, "SIGN", StatusSigned)
 	if err := s.Save(); err != nil {
 		fail(err)
 	}
-	fmt.Println("Signed", id, "by", signer, " Status: SIGNED at", doc.Timestamp)
+	fmt.Println("Signed", id, "v"+fmt.Sprint(doc.Version), "by", signer, " Status: SIGNED at", doc.Timestamp)
 	if err := MakeQRCode(doc); err != nil {
 		fail(err)
 	}
@@ -181,19 +231,19 @@ func approve(id, approver string) {
 	if err != nil {
 		fail(err)
 	}
-	doc, ok := s.Docs[id]
+	doc, ok := s.Latest(id)
 	if !ok {
 		fail(fmt.Errorf("no document %s", id))
 	}
-	if err := doc.Approve(approver); err != nil {
+	if err := ApproveDocument(&doc, approver, RoleOf(approver)); err != nil {
 		fail(err)
 	}
-	s.Docs[id] = doc
-	s.Chain.Add(id, "APPROVE", approver, "second pair of eyes — approved")
+	s.Docs[docKey(id, doc.Version)] = doc
+	s.Chain.Add(id, doc.Version, doc.Hash, doc.CertID, "APPROVE", StatusApproved)
 	if err := s.Save(); err != nil {
 		fail(err)
 	}
-	fmt.Println("Approved", id, "by", approver, " Status: APPROVED")
+	fmt.Println("Approved", id, "v"+fmt.Sprint(doc.Version), "by", approver, " Status: APPROVED")
 	// The QR code is remade now, so a scan shows APPROVED, not just SIGNED.
 	if err := MakeQRCode(doc); err != nil {
 		fail(err)
@@ -201,24 +251,26 @@ func approve(id, approver string) {
 	_ = PrintQRCode(doc)
 }
 
-func reject(id string) {
+func reject(id, reason string) {
 	s, err := Load()
 	if err != nil {
 		fail(err)
 	}
-	doc, ok := s.Docs[id]
+	doc, ok := s.Latest(id)
 	if !ok {
 		fail(fmt.Errorf("no document %s", id))
 	}
-	if err := doc.Reject(); err != nil {
+	if err := RejectDocument(&doc, "approver", RoleApprover, reason); err != nil {
 		fail(err)
 	}
-	s.Docs[id] = doc
-	s.Chain.Add(id, "REJECT", "approver", "rejected — fix it and upload a new version")
+	s.Docs[docKey(id, doc.Version)] = doc
+	s.Chain.Add(id, doc.Version, doc.Hash, doc.CertID, "REJECT", StatusRejected)
 	if err := s.Save(); err != nil {
 		fail(err)
 	}
-	fmt.Println("Rejected", id, " Status: REJECTED")
+	fmt.Println("Rejected", id, "v"+fmt.Sprint(doc.Version), " Status: REJECTED")
+	fmt.Println("Reason:", reason)
+	fmt.Println("This document can never be approved later. Upload a corrected file as a new version.")
 }
 
 func verify(id string) {
@@ -226,58 +278,17 @@ func verify(id string) {
 	if err != nil {
 		fail(err)
 	}
-	doc, ok := s.Docs[id]
+	doc, ok := s.Latest(id)
 	if !ok {
-		fail(fmt.Errorf("no document %s", id))
-	}
-	fmt.Println("Document:", id, " Status:", doc.Status)
-	// 1. Is the file still the same file?
-	now, err := HashFile(doc.File)
-	if err != nil {
-		fail(err)
-	}
-	if now == doc.Hash {
-		fmt.Println("File check: OK — the file has not changed since upload.")
-	} else {
-		fmt.Println("File check: FAILED — the file was changed after upload!")
-		fmt.Println("  Old hash:", doc.Hash)
-		fmt.Println("  New hash:", now)
+		fmt.Println("Result: NOT FOUND — no document", id)
 		return
 	}
-	// 2. Is the signature real? First check the PKI certificate.
-	if doc.Signer != "" {
-		if err := CheckCertificate(doc.Signer); err != nil {
-			fmt.Println("Certificate check: FAILED —", err)
-			return
-		}
-	}
-	if doc.Timestamp != "" {
-		fmt.Println("Timestamp:", doc.Timestamp, " (timestamp hash", doc.TimestampHash[:16]+"...)")
-	}
-	// 3. Is the signature real?
-	if doc.SignatureR == "" {
-		fmt.Println("Signature check: no signature yet.")
-	} else {
-		pub, err := LoadPublicKey(doc.Signer)
-		if err != nil {
-			fail(err)
-		}
-		if VerifyHash(pub, doc.Hash, doc.SignatureR, doc.SignatureS) {
-			fmt.Println("Signature check: OK — signed by", doc.Signer)
-		} else {
-			fmt.Println("Signature check: FAILED — this signature does not match.")
-			return
-		}
-	}
-	// 4. Is the chain still whole?
-	if ok, bad := s.Chain.Verify(); ok {
-		fmt.Println("Chain check: OK —", len(s.Chain.Blocks), "blocks, none changed.")
-	} else {
-		fmt.Println("Chain check: FAILED — block", bad, "was changed!")
-		return
-	}
-	fmt.Println("Result: VALID")
-	if doc.SignatureR != "" {
+	fmt.Println("Document:", id, "v"+fmt.Sprint(doc.Version), " Status:", doc.Status)
+	fmt.Println("Hash (SHA-256):", doc.Hash)
+	res := VerifyDocument(s, doc)
+	fmt.Println("Result:", res.Result)
+	fmt.Println("Reason:", res.Reason)
+	if res.Valid && doc.SignatureR != "" {
 		_ = PrintQRCode(doc)
 	}
 }
@@ -287,7 +298,7 @@ func showQR(id string) {
 	if err != nil {
 		fail(err)
 	}
-	doc, ok := s.Docs[id]
+	doc, ok := s.Latest(id)
 	if !ok {
 		fail(fmt.Errorf("no document %s", id))
 	}
@@ -311,8 +322,8 @@ func history(id string) {
 		if b.DocID != id {
 			continue
 		}
-		fmt.Printf("  #%d %s  %s by %s — %s  (hash %s...)\n",
-			b.Index, b.Time, b.Action, b.Actor, b.Detail, b.Hash[:12])
+		fmt.Printf("  #%d %s  v%d %s — %s  (hash %s...)\n",
+			b.Index, b.Time, b.Version, b.Event, b.Status, b.Hash[:12])
 	}
 }
 
@@ -325,18 +336,24 @@ func list() {
 		fmt.Println("No documents yet. Try: go run . demo")
 		return
 	}
-	for _, d := range s.Docs {
-		fmt.Printf("  %s  %-10s %s  hash %s...\n", d.ID, d.Status, d.File, d.Hash[:16])
+	for _, d := range s.LatestDocs() {
+		fmt.Printf("  %s  v%d  %-10s %s  hash %s...\n", d.ID, d.Version, d.Status, d.File, d.Hash[:16])
 	}
 }
 
 // demo runs the whole story in one go, from a clean start.
 func demo() {
 	_ = os.Remove(ledgerFile)
+	_ = os.RemoveAll("data/uploads")
 	makeKeys()
 	fmt.Println()
-	fmt.Println("--- 1. Maker uploads a loan agreement ---")
-	upload("sample.txt")
+	if err := WriteSamplePDF("sample.pdf"); err != nil {
+		fail(err)
+	}
+	fmt.Println("Made sample.pdf — a one-page sample loan agreement.")
+	fmt.Println()
+	fmt.Println("--- 1. Maker uploads a loan agreement (PDF) ---")
+	upload("sample.pdf")
 	fmt.Println()
 	fmt.Println("--- 2. Signer signs it ---")
 	sign("DOC-001", "signer")
@@ -347,10 +364,24 @@ func demo() {
 	fmt.Println("--- 4. Anyone verifies it ---")
 	verify("DOC-001")
 	fmt.Println()
-	fmt.Println("--- 5. Full history, from the chain ---")
+	fmt.Println("--- 5. Full history, from the ledger ---")
 	history("DOC-001")
 	fmt.Println()
-	fmt.Println("--- 6. What if someone changes the file afterwards? ---")
-	fmt.Println("Try it: edit sample.txt, then run: go run . verify DOC-001")
+	fmt.Println("--- 6. A second document is rejected, with a reason ---")
+	upload("sample.pdf")
+	reject("DOC-002", "amount does not match the approved limit")
+	fmt.Println()
+	fmt.Println("--- 7. A rejected document can never be approved ---")
+	s, err := Load()
+	if err != nil {
+		fail(err)
+	}
+	doc, _ := s.Latest("DOC-002")
+	if err := ApproveDocument(&doc, "approver", RoleApprover); err != nil {
+		fmt.Println("Approve was refused, as it should be:", err)
+	}
+	fmt.Println()
+	fmt.Println("--- 8. What if someone changes the file afterwards? ---")
+	fmt.Println("Try it: edit the PDF under data/uploads/, then run: go run . verify DOC-001")
 	fmt.Println("The file check will fail, because the hash will not match any more.")
 }

@@ -11,7 +11,8 @@ package main
 //                  "this public key belongs to this person".
 //                  A Certificate Authority (CA) signs it.
 //
-// In the real CBE system the CA is INSA, the national Root CA.
+// In the real CBE system the CA would be the bank's own CA, and
+// Legal must confirm whether a Fabric CA certificate is enough.
 // Here we are our own small CA: each person makes a self-signed
 // certificate, so you can see the shape of it. The certificate
 // holds the name, the public key, when it is valid, and what it
@@ -48,8 +49,8 @@ func MakeCertificate(name string) error {
 	template := &x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{
-			CommonName:   name + " — CBE DocSign Mini",
-			Organization: []string{"Commercial Bank of Ethiopia (mini demo)"},
+			CommonName:   name + " — CBE Firma",
+			Organization: []string{"Commercial Bank of Ethiopia (prototype)"},
 		},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(365 * 24 * time.Hour),
@@ -79,6 +80,16 @@ func LoadCertificate(name string) (*x509.Certificate, error) {
 	return x509.ParseCertificate(block.Bytes)
 }
 
+// CertID is the short reference for a certificate: its serial number.
+// This is the "signer reference" written on the ledger, next to the hash.
+func CertID(name string) (string, error) {
+	cert, err := LoadCertificate(name)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", cert.SerialNumber), nil
+}
+
 // CheckCertificate checks a certificate the way a verifier must:
 // is it expired? Is it not yet valid? Does its public key match
 // the signer's public key? In the real system we would also check
@@ -99,9 +110,6 @@ func CheckCertificate(name string) error {
 	if err != nil {
 		return err
 	}
-	certPub, ok := cert.PublicKey.(interface{ Equal(interface{}) bool })
-	_ = certPub
-	_ = ok
 	// Compare the raw public key bytes.
 	certBytes, _ := x509.MarshalPKIXPublicKey(cert.PublicKey)
 	pubBytes, _ := x509.MarshalPKIXPublicKey(pub)

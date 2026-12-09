@@ -1,6 +1,15 @@
+# Private keys and the ledger are never committed.
+# Keys are secret. The ledger and uploads are local demo data.
 keys/*.pem
+keys/*.pub.pem
+keys/*.cert.pem
 data/ledger.json
 data/uploads/*
 *-qr.png
+# The built server binary.
+docsign-mini-server
 docsign-mini
-docsign-mini.exe
+# Keep the empty folders in git, so a fresh clone works.
+!keys/.gitkeep
+!data/.gitkeep
+!data/uploads/.gitkeep

@@ -2,7 +2,7 @@ package main
 
 // sign.go — the maths behind a digital signature, in plain steps.
 // 1. Hash the file with SHA-256. The hash is the file's fingerprint.
-// 2. Sign that hash with a private key (ECDSA). Only the key owner can do this.
+// 2. Sign that hash with a private key (ECDSA P-256). Only the key owner can do this.
 // 3. Anyone can verify with the matching public key.
 // A signature does NOT hide the file. It proves who signed and that the
 // file has not changed since. Change one letter and the check fails.

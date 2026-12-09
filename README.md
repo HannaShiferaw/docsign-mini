@@ -1,85 +1,47 @@
-# docsign-mini
+# CBE Firma prototype
 
-A tiny version of a document signature system, made to learn how it works.
+A working demo of the CBE Firma document signature system, from the CBE Firma deck. You upload a PDF, a signer signs it, an approver approves it, and anyone can check it afterwards. Nothing is handwritten — the signature is a QR code, like the code scanned at a supermarket.
 
 ## What it does
 
-You upload a document. The program makes a fingerprint of it, called a hash, using SHA-256. The signer locks that fingerprint with their private key. The approver checks it and gives the final approval. Every step is written as a block in a small chain, so you can see the full history later.
+A maker uploads a PDF. The program makes a fingerprint of it, called a hash, using SHA-256. The signer locks that fingerprint with their private key. The approver checks it and gives the final approval. Every step is written as a block in a small chain, so you can see the full history later. If anyone changes the file after it was signed, the fingerprint will not match any more, and the check will fail.
 
-There is no handwritten signature here. The signature is a QR code, like the code scanned at a supermarket. After signing, the program makes a QR code as a picture file, for example DOC-001-qr.png, and it also shows it in the terminal. Scan it with a phone and you see the document, its hash, who signed it, when it was signed, and its status. Then the program checks all of that against the file and the chain.
+There are four people, each with their own account. A maker uploads. A signer signs. An approver approves or rejects, with a reason. A verifier only reads and checks. Only a signer may sign, and only an approver may approve. A document goes Uploaded, then Signed, then Approved — or Rejected. A rejected document can never be approved later. A corrected document is uploaded as a new version, and the old version is never changed.
 
-If anyone changes the file after it was signed, the fingerprint will not match any more, and the check will fail. That is the whole point.
-
-## Hashing, PKI and the other needed parts
-
-Hashing is SHA-256. It turns the exact file into a short fingerprint. Change one letter and you get a completely different fingerprint.
-
-PKI is Public Key Infrastructure. Each person has a private key, which is secret, and a public key, which anyone can have. A certificate, an X.509 file, ties the public key to a real person. In this mini project each person makes their own certificate when you run the keys command. In the real bank system the certificates come from INSA, the national Root CA. The program checks the certificate before it trusts a signature: is it expired, and does it match the public key?
-
-A timestamp is also added when a document is signed. It records when the signing happened, and the chain is a second witness to that time. In the real system a trusted Timestamp Authority signs the time, so no one can fake it by changing their computer clock.
-
-The chain is a small blockchain. Each block holds one event, and each block points to the block before it. Change an old block and every block after it breaks.
+The PDF itself is never put on the ledger. Only its fingerprint and the event are recorded: document ID, version, hash, signer reference, time, event and status.
 
 ## What it is not
 
-This is not Hyperledger Fabric, and it is not the real bank system. Fabric is a big network with many computers, real identities, and strict rules. This mini project is one small program that shows the same ideas in a simple way, so you can see them work.
+This prototype uses a small hash-linked ledger in one file. It is not a real Hyperledger Fabric network. Fabric is a candidate for evaluation and comes later, with real peers, a real ordering service and a real Certificate Authority. The certificates here are self-signed for the demo. In the real system the CA would be the bank's own CA, and Legal must confirm whether a Fabric CA certificate is enough.
 
-The file itself is never put on the chain. Only its hash is stored there.
-
-## How to see the demo
-
-There are two ways to see it.
-
-**1. In your browser, on GitHub Pages.** Open the Pages link for this repo. The page in index.html runs the same story in your browser, in 4 simple steps: 1. Upload a real document — a PDF, a photo, or a Word file — and see it on the page. 2. Sign it. 3. Approve it. 4. Done — one result card shows the document with a green APPROVED stamp, its QR code at the top, a download link, and one Verify button. No Go needed for this one. Your file stays in your browser tab.
-
-**2. With the backend, on Render.** The backend is the Go server in server.go. Render reads render.yaml and runs it. Then the same page is served by the backend, and your uploaded file is stored on the backend (under data/uploads/), so you can open the approved document again later from the list of your documents. You can also use the API: POST /api/documents/upload with a file, GET /api/documents/DOC-001/file to view it back, and the other /api routes. To run the backend on your own computer instead, use:
-
-```
-go run . serve
-```
-
-Then open http://localhost:8080 in your browser.
-
-## How to run it on your computer
+## How to run it
 
 You need Go on your computer. Then open a terminal in this folder.
 
 Run the whole story in one go:
 
-```
 go run . demo
-```
 
-Or do it step by step:
+Or start the web page and use it in your browser:
 
-```
-go run . keys
-go run . upload sample.txt
-go run . sign DOC-001 signer
-go run . approve DOC-001 approver
-go run . verify DOC-001
-go run . history DOC-001
-go run . qr DOC-001
-```
+go run . serve
 
-The qr command shows the QR-code signature again, so you can scan it any time. The picture file, DOC-001-qr.png, is made in this folder when you sign.
+Then open http://localhost:8080 in your browser.
 
-To see what happens when a file is changed, edit sample.txt after you sign it, then run the verify command again. It will fail, and it will tell you why.
+Log in with one of the demo accounts. Maker is maker with password maker123. Signer is signer with signer123. Approver is approver with approver123. Verifier is verifier with verifier123. These are demo passwords only. Change them before any real use.
 
-## The three people
+To try it by hand, first make keys, then upload the sample PDF, sign it, approve it and check it. The commands are: go run . keys, go run . upload sample.pdf, go run . sign DOC-001 signer, go run . approve DOC-001 approver, go run . verify DOC-001, go run . history DOC-001, go run . qr DOC-001, go run . list.
 
-Maker uploads the document. Signer signs it. Approver approves it. A document cannot be approved before it is signed, and a rejected document cannot be approved later. If it is rejected, you fix it and upload a new version.
+To see what happens when a file is changed, edit the PDF under data/uploads after you sign it, then run the verify command again. It will fail, and it will tell you why.
 
 ## Files
 
-The code is in small files, each with one job. The chain is saved in data/ledger.json, in plain text, so you can open it and read it. Your private keys are in the keys folder. Keep them secret. Never share a private key, and never put one on the chain.
+The code is in small files, each with one job. The rules live in rules.go — that file plays the part of the chaincode. The chain is saved in data/ledger.json, in plain text, so you can open it and read it. Your private keys are in the keys folder. Keep them secret. Never share a private key, and never put one on the ledger.
 
 ## Tests
 
 Run the tests with:
 
-```
 go test ./...
-```
 
-They check that a changed file gives a different hash, that a real signature passes and a wrong one fails, that approval must come after signing, and that changing an old block breaks the chain.
+They check that a changed file gives a different hash, that a real signature passes and a wrong one fails, that approval must come after signing, that the wrong role cannot sign or approve, that rejection blocks later approval, that changing an old block breaks the chain, and that a changed file fails verification.
