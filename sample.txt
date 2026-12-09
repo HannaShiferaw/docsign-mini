@@ -1,9 +1,0 @@
-LOAN AGREEMENT — SAMPLE ONLY
-
-Borrower: Abebe Tesfaye
-Lender: Commercial Bank of Ethiopia
-Amount: 500,000 ETB
-Purpose: Small business loan
-
-This is a sample document for the mini project.
-It is not a real loan.
